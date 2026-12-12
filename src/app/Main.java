@@ -52,6 +52,11 @@ for (int i = 0; i < numberOfPlayers; i++) {
         System.out.println("2. Login");
         System.out.print("Enter choice: ");
 
+       if (!sc.hasNextLine()) {
+    System.out.println("No input available. Exiting safely.");
+    sc.close();
+    return;
+}
         String choiceInput = sc.nextLine();
 
         try {
@@ -67,12 +72,17 @@ for (int i = 0; i < numberOfPlayers; i++) {
                 System.out.print("Enter name: ");
                 String name = sc.nextLine();
 
-                if (auth.register(name, email, password)) {
-                    System.out.println("Registration successful!");
-                } else {
-                    System.out.println("Registration failed. Try again.");
-                    continue;
-                }
+                try {
+    if (auth.register(name, email, password)) {
+        System.out.println("Registration successful!");
+    } else {
+        System.out.println("Registration failed. Email may already exist.");
+        continue;
+    }
+} catch (IllegalArgumentException e) {
+    System.out.println("Registration error: " + e.getMessage());
+    continue;
+}
             } else if (authChoice != 2) {
                 System.out.println("Invalid choice!");
                 continue;
@@ -87,10 +97,10 @@ for (int i = 0; i < numberOfPlayers; i++) {
     UserSession.login(user);
     UserProfile.displayProfile();
 }
-
-        } catch (Exception e) {
-            System.out.println("Error: " + e.getMessage());
-        }
+} catch (Exception e) {
+    System.out.println("Error: " + e.getMessage());
+    System.out.println("Please try again.");
+}
     }
 
     String name = user.getName();
