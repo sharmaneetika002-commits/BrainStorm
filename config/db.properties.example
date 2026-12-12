@@ -1,0 +1,5 @@
+# Example MySQL database configuration
+# Copy this file to config/db.properties and replace the placeholder values with your local MySQL credentials.
+db.url=jdbc:mysql://localhost:3306/quizverse?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+db.username=root
+db.password=your_mysql_password_here

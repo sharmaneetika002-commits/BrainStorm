@@ -4,10 +4,12 @@ package app;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
-
 import models.Player;
 import models.Question;
 import database.QuestionDAO;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Locale;
 
 public class Main {
 
@@ -32,13 +34,32 @@ public class Main {
 
         List<Player> players = new ArrayList<>();
 
+        Set<String> usedNames = new HashSet<>();
+
         for (int i = 0; i < numberOfPlayers; i++) {
 
-            System.out.print("Enter Player " + (i + 1) + " name: ");
-            String name = sc.nextLine();
+            String name;
 
-            Player player = new Player(name);
-            players.add(player);
+            while (true) {
+
+                System.out.print("Enter name for Player " + (i + 1) + ": ");
+                name = sc.nextLine().trim();
+
+                if (name.isEmpty()) {
+                    System.out.println("Name cannot be empty. Try again.");
+                }
+
+                else if (usedNames.contains(name.toLowerCase(Locale.ROOT))) {
+                    System.out.println("This name is already taken! Enter another name.");
+                }
+
+                else {
+                    usedNames.add(name.toLowerCase(Locale.ROOT));
+                    break;
+                }
+            }
+
+            players.add(new Player(name));
         }
 
         // Subject selection
@@ -60,14 +81,12 @@ public class Main {
 
                 if (choice < 1 || choice > 4) {
                     System.out.println(
-                        "Please enter a number between 1 and 4."
-                    );
+                            "Please enter a number between 1 and 4.");
                 }
 
             } catch (NumberFormatException e) {
                 System.out.println(
-                    "Invalid input! Please enter a number, not text."
-                );
+                        "Invalid input! Please enter a number, not text.");
             }
         }
 
@@ -109,14 +128,12 @@ public class Main {
 
                 if (difficultyChoice < 1 || difficultyChoice > 3) {
                     System.out.println(
-                        "Please enter a number between 1 and 3."
-                    );
+                            "Please enter a number between 1 and 3.");
                 }
 
             } catch (NumberFormatException e) {
                 System.out.println(
-                    "Invalid input! Please enter a number."
-                );
+                        "Invalid input! Please enter a number.");
             }
         }
 
@@ -140,25 +157,20 @@ public class Main {
         QuestionDAO dao = new QuestionDAO();
 
         System.out.println(
-            "\nLoading " + difficulty + " " + category + " questions..."
-        );
+                "\nLoading " + difficulty + " " + category + " questions...");
 
-        List<Question> questions =
-            dao.getQuestionsByCategoryAndDifficulty(
-                category, difficulty
-            );
+        List<Question> questions = dao.getQuestionsByCategoryAndDifficulty(
+                category, difficulty);
 
         if (questions.isEmpty()) {
             System.out.println(
-                "No questions available for this subject and difficulty!"
-            );
+                    "No questions available for this subject and difficulty!");
             sc.close();
             return;
         }
 
         System.out.println(
-            "Successfully loaded " + questions.size() + " questions!"
-        );
+                "Successfully loaded " + questions.size() + " questions!");
 
         // Start the quiz
         QuizEngine game = new QuizEngine(players, questions, sc);

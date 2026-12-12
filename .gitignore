@@ -1,1 +1,5 @@
 out/
+*.class
+config/db.properties
+.idea/
+*.iml
