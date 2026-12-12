@@ -10,6 +10,10 @@ import database.QuestionDAO;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.Locale;
+import auth.AuthenticationService;
+import auth.User;
+import auth.UserSession;
+import auth.UserProfile;
 
 public class Main {
 
@@ -21,47 +25,87 @@ public class Main {
 
         Scanner sc = new Scanner(System.in);
 
-        // Player registration
-        System.out.print("Enter number of players: ");
-        int numberOfPlayers = sc.nextInt();
-        sc.nextLine();
+        
 
-        if (numberOfPlayers <= 0) {
-            System.out.println("You need at least one player!");
-            sc.close();
-            return;
-        }
+      // Player registration with authentication
+System.out.print("Enter number of players: ");
+int numberOfPlayers = Integer.parseInt(sc.nextLine());
 
-        List<Player> players = new ArrayList<>();
+if (numberOfPlayers <= 0) {
+    System.out.println("You need at least one player!");
+    sc.close();
+    return;
+}
 
-        Set<String> usedNames = new HashSet<>();
+List<Player> players = new ArrayList<>();
+Set<String> usedNames = new HashSet<>();
 
-        for (int i = 0; i < numberOfPlayers; i++) {
+AuthenticationService auth = new AuthenticationService();
 
-            String name;
+for (int i = 0; i < numberOfPlayers; i++) {
 
-            while (true) {
+    User user = null;
 
-                System.out.print("Enter name for Player " + (i + 1) + ": ");
-                name = sc.nextLine().trim();
+    while (user == null) {
+        System.out.println("\nPlayer " + (i + 1));
+        System.out.println("1. Register");
+        System.out.println("2. Login");
+        System.out.print("Enter choice: ");
 
-                if (name.isEmpty()) {
-                    System.out.println("Name cannot be empty. Try again.");
+        String choiceInput = sc.nextLine();
+
+        try {
+            int authChoice = Integer.parseInt(choiceInput);
+
+            System.out.print("Enter email: ");
+            String email = sc.nextLine();
+
+            System.out.print("Enter password: ");
+            String password = sc.nextLine();
+
+            if (authChoice == 1) {
+                System.out.print("Enter name: ");
+                String name = sc.nextLine();
+
+                if (auth.register(name, email, password)) {
+                    System.out.println("Registration successful!");
+                } else {
+                    System.out.println("Registration failed. Try again.");
+                    continue;
                 }
-
-                else if (usedNames.contains(name.toLowerCase(Locale.ROOT))) {
-                    System.out.println("This name is already taken! Enter another name.");
-                }
-
-                else {
-                    usedNames.add(name.toLowerCase(Locale.ROOT));
-                    break;
-                }
+            } else if (authChoice != 2) {
+                System.out.println("Invalid choice!");
+                continue;
             }
 
-            players.add(new Player(name));
-        }
+            user = auth.login(email, password);
 
+            if (user == null) {
+                System.out.println("Invalid email or password!");
+            }
+            else {
+    UserSession.login(user);
+    UserProfile.displayProfile();
+}
+
+        } catch (Exception e) {
+            System.out.println("Error: " + e.getMessage());
+        }
+    }
+
+    String name = user.getName();
+
+    if (usedNames.contains(name.toLowerCase(Locale.ROOT))) {
+        System.out.println("This player is already added. Login with another account.");
+        i--;
+        continue;
+    }
+
+    usedNames.add(name.toLowerCase(Locale.ROOT));
+    players.add(new Player(name));
+
+    System.out.println("Welcome, " + name + "!");
+}
         // Subject selection
         System.out.println("\nSelect a subject:");
         System.out.println("1. Java");
@@ -177,6 +221,10 @@ public class Main {
 
         game.startQuiz();
 
-        sc.close();
+// Logout current user
+UserSession.logout();
+System.out.println("\nYou have been logged out successfully!");
+
+sc.close();
     }
 }
