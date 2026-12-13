@@ -10,6 +10,7 @@ import database.QuestionDAO;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.Locale;
+import database.GameHistoryDAO;
 import auth.AuthenticationService;
 import auth.User;
 import auth.UserSession;
@@ -25,7 +26,22 @@ public class Main {
 
         Scanner sc = new Scanner(System.in);
 
-        
+        HistoryConsole history = new HistoryConsole(new GameHistoryDAO());
+
+        // Start menu: play a quiz, view saved history, or exit
+        new MainMenu(
+            sc,
+            () -> playQuiz(sc),
+            () -> history.viewHistory(sc, new AuthenticationService())
+        ).run();
+
+        sc.close();
+    }
+
+    // The original quiz flow (registration/login, subject, difficulty,
+    // questions, game). Unchanged except that it no longer creates or closes
+    // the Scanner: main() does that once for the whole program.
+    private static void playQuiz(Scanner sc) {
 
       // Player registration with authentication
 System.out.print("Enter number of players: ");
@@ -33,7 +49,6 @@ int numberOfPlayers = Integer.parseInt(sc.nextLine());
 
 if (numberOfPlayers <= 0) {
     System.out.println("You need at least one player!");
-    sc.close();
     return;
 }
 
@@ -54,7 +69,6 @@ for (int i = 0; i < numberOfPlayers; i++) {
 
        if (!sc.hasNextLine()) {
     System.out.println("No input available. Exiting safely.");
-    sc.close();
     return;
 }
         String choiceInput = sc.nextLine();
@@ -112,7 +126,9 @@ for (int i = 0; i < numberOfPlayers; i++) {
     }
 
     usedNames.add(name.toLowerCase(Locale.ROOT));
-    players.add(new Player(name));
+    Player newPlayer = new Player(name);
+    newPlayer.setUserId(user.getUserId());
+    players.add(newPlayer);
 
     System.out.println("Welcome, " + name + "!");
 }
@@ -160,7 +176,6 @@ for (int i = 0; i < numberOfPlayers; i++) {
                 category = "DBMS";
                 break;
             default:
-                sc.close();
                 return;
         }
 
@@ -219,7 +234,6 @@ for (int i = 0; i < numberOfPlayers; i++) {
         if (questions.isEmpty()) {
             System.out.println(
                     "No questions available for this subject and difficulty!");
-            sc.close();
             return;
         }
 
@@ -229,12 +243,14 @@ for (int i = 0; i < numberOfPlayers; i++) {
         // Start the quiz
         QuizEngine game = new QuizEngine(players, questions, sc);
 
+        // Save the results of this quiz to the database when it finishes
+        game.setResultSaving(new GameHistoryDAO(), category, difficulty);
+
         game.startQuiz();
 
 // Logout current user
 UserSession.logout();
 System.out.println("\nYou have been logged out successfully!");
 
-sc.close();
     }
 }

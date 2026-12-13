@@ -6,6 +6,9 @@ public class Player {
 
     private String name;
     private int score;
+
+    // Database user_id of the logged-in account (0 = not linked to an account)
+    private int userId;
     private static String validateName(String name) {
     if (name == null || name.trim().isEmpty()) {
         throw new IllegalArgumentException("Player name cannot be empty.");
@@ -42,7 +45,19 @@ private static int validateScore(int score) {
         return score;
     }
 
+    public int getUserId() {
+        return userId;
+    }
+
     // Setters
+    public void setUserId(int userId) {
+        if (userId < 0) {
+            throw new IllegalArgumentException("User ID cannot be negative.");
+        }
+
+        this.userId = userId;
+    }
+
     public void setName(String name) {
         this.name = validateName(name);
     }
@@ -59,4 +74,4 @@ private static int validateScore(int score) {
 
     this.score += marks;
 }
-}
+}
