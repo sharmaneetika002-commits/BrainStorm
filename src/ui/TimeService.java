@@ -6,8 +6,8 @@ import gameplay.QuizControl;
 import gameplay.QuizState;
 
 import java.util.Scanner;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.BlockingQueue; //Queues the answers to send to the main thread 
+import java.util.concurrent.LinkedBlockingQueue; 
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -54,7 +54,7 @@ public class TimeService {
 
         inputQueue.clear();
 
-        AtomicBoolean answered = new AtomicBoolean(false);
+        AtomicBoolean answered = new AtomicBoolean(false); //we used atomic boolean because two threads are accessing this variable, the main and the timer thread
 
         Thread timerThread = new Thread(() -> {
 
