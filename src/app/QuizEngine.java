@@ -16,6 +16,8 @@ import models.MCQQuestion;
 import scoring.ScoreManager;
 import scoring.Leaderboard;
 
+import gameplay.HintService;
+import gameplay.InvalidGameplayActionException;
 import gameplay.QuizControl;
 
 import ui.TimeService;
@@ -96,8 +98,11 @@ public class QuizEngine {
 
                 System.out.print("Enter your answer (A/B/C/D): ");
 
+                // One hint allowance per player per question
+                HintService hints = new HintService();
+
                 // Get answer using multithreaded timer (supports pause/resume)
-                TimeService.TurnResult turn = askPlayer();
+                TimeService.TurnResult turn = askPlayer(mcq, hints);
 
                 // Player pressed Q: keep the score, skip them from now on
                 if (turn.getKind() == TimeService.TurnResult.Kind.QUIT) {
@@ -146,14 +151,19 @@ public class QuizEngine {
                 }
 
                 // Check answer and update score
+                boolean hintUsed = hints.isHintUsed();
+
                 boolean isCorrect = scores.processAnswer(
-                    player, selectedQuestion, answer
+                    player, selectedQuestion, answer, hintUsed
                 );
 
                 if (isCorrect) {
 
                     System.out.println(
-                        "Correct answer! You earned 10 points!"
+                        "Correct answer! You earned "
+                        + scores.getCorrectAnswerPoints(hintUsed)
+                        + " points!"
+                        + (hintUsed ? " (half points: hint used)" : "")
                     );
 
                 } else {
@@ -220,7 +230,10 @@ public class QuizEngine {
 
     // Reads one player's input for the current question.
     // Returns ANSWER (with text), TIMEOUT or QUIT.
-    private TimeService.TurnResult askPlayer() {
+    // A hint request (H) does not end the turn: the hint is shown and the
+    // SAME QuizControl keeps counting down, so the timer is not affected.
+    private TimeService.TurnResult askPlayer(MCQQuestion mcq,
+                                             HintService hints) {
 
         TimeService.startTurn(sc);
 
@@ -235,8 +248,34 @@ public class QuizEngine {
                 return result;
             }
 
-            // Temporary until the hint step
-            System.out.println("Hints are not available yet.");
+            showHint(mcq, hints, control);
+        }
+    }
+
+    // Shows the 50/50 hint, or the reason why a hint is not allowed
+    private void showHint(MCQQuestion mcq, HintService hints,
+                          QuizControl control) {
+
+        try {
+
+            HintService.Hint hint = hints.useHint(mcq, control);
+
+            String[] options = mcq.getOptions();
+
+            System.out.println(
+                "\n50/50 hint: two wrong options removed. "
+                + "Remaining options:"
+            );
+
+            for (int index : hint.getRemainingIndexes()) {
+                System.out.println(
+                    (char) ('A' + index) + ". " + options[index]
+                );
+            }
+
+        } catch (InvalidGameplayActionException e) {
+
+            System.out.println(e.getMessage());
         }
     }
 
