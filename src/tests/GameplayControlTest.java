@@ -1,8 +1,18 @@
 package tests;
 
 import gameplay.InvalidGameplayActionException;
+import gameplay.QuizControl;
 import gameplay.QuizState;
 
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Console tests for the gameplay-controls module.
+ * Run from the project root (see README of this step).
+ * This file grows with each implementation step.
+ */
 public class GameplayControlTest {
 
     private static int passed = 0;
@@ -23,6 +33,19 @@ public class GameplayControlTest {
         testStateTransitions();
         testHelperMethods();
         testException();
+
+        // Step 2: pause / resume / remaining time
+        testControlInitialState();
+        testPauseFreezesTime();
+        testResumeKeepsRemainingTime();
+        testMultiplePauseResumeCycles();
+        testInvalidPauseAndResume();
+        testAnswerBlocking();
+        testTimeUpEdgeCases();
+        testSecondsRounding();
+        testConstructorValidation();
+        testRealClockSmoke();
+        testConcurrentAccess();
 
         System.out.println("\nPassed: " + passed + "  Failed: " + failed);
 
@@ -111,5 +134,280 @@ public class GameplayControlTest {
                   InvalidGameplayActionException.class)
               && !RuntimeException.class.isAssignableFrom(
                   InvalidGameplayActionException.class));
+    }
+
+    // ================= Step 2 tests: QuizControl =================
+
+    // Fake clock: time only moves when the test says so
+    private static class FakeClock implements java.util.function.LongSupplier {
+        private final AtomicLong nanos = new AtomicLong(1_000_000_000L);
+
+        public long getAsLong() {
+            return nanos.get();
+        }
+
+        void advanceMillis(long ms) {
+            nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(ms));
+        }
+    }
+
+    // Runs an action that must throw InvalidGameplayActionException
+    private interface Action {
+        void run() throws InvalidGameplayActionException;
+    }
+
+    private static String messageOfFailure(Action action) {
+        try {
+            action.run();
+            return null;                       // did not throw
+        } catch (InvalidGameplayActionException e) {
+            return e.getMessage();
+        }
+    }
+
+    private static void testControlInitialState() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        check("new control starts RUNNING",
+              control.getState() == QuizState.RUNNING);
+        check("new control has full time (10000 ms)",
+              control.getRemainingMillis() == 10_000);
+
+        clock.advanceMillis(4_000);
+        check("after 4 s running, 6000 ms remain",
+              control.getRemainingMillis() == 6_000);
+    }
+
+    private static void testPauseFreezesTime() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        clock.advanceMillis(4_000);
+        String error = messageOfFailure(control::pause);
+
+        check("pause during running quiz succeeds", error == null);
+        check("state is PAUSED after pause",
+              control.getState() == QuizState.PAUSED);
+        check("remaining time is 6000 ms right after pause",
+              control.getRemainingMillis() == 6_000);
+
+        clock.advanceMillis(60_000);           // a whole minute passes
+        check("timer does NOT run while paused (still 6000 ms)",
+              control.getRemainingMillis() == 6_000);
+        check("paused quiz is never 'time up'", !control.isTimeUp());
+    }
+
+    private static void testResumeKeepsRemainingTime() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        clock.advanceMillis(4_000);
+        messageOfFailure(control::pause);
+        clock.advanceMillis(30_000);
+        String error = messageOfFailure(control::resume);
+
+        check("resume after pause succeeds", error == null);
+        check("state is RUNNING after resume",
+              control.getState() == QuizState.RUNNING);
+        check("after resume, 6000 ms remain (NOT 10000)",
+              control.getRemainingMillis() == 6_000);
+
+        clock.advanceMillis(2_000);
+        check("2 s after resume, 4000 ms remain",
+              control.getRemainingMillis() == 4_000);
+    }
+
+    private static void testMultiplePauseResumeCycles() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        clock.advanceMillis(3_000);                  // used 3 s
+        messageOfFailure(control::pause);
+        clock.advanceMillis(50_000);
+        messageOfFailure(control::resume);
+
+        clock.advanceMillis(3_000);                  // used 6 s
+        messageOfFailure(control::pause);
+        messageOfFailure(control::resume);           // instant resume
+
+        check("after two cycles and 6 s of running, 4000 ms remain",
+              control.getRemainingMillis() == 4_000);
+
+        clock.advanceMillis(4_000);                  // used 10 s
+        check("total running time of 10 s means time is up",
+              control.isTimeUp() && control.getRemainingMillis() == 0);
+
+        // Pause immediately after resume must not lose or gain time
+        FakeClock clock2 = new FakeClock();
+        QuizControl control2 = new QuizControl(10_000, clock2);
+        for (int i = 0; i < 100; i++) {
+            messageOfFailure(control2::pause);
+            messageOfFailure(control2::resume);
+        }
+        check("100 instant pause/resume cycles change nothing",
+              control2.getRemainingMillis() == 10_000);
+    }
+
+    private static void testInvalidPauseAndResume() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        String resumeWhileRunning = messageOfFailure(control::resume);
+        check("resume while running is rejected",
+              "Cannot resume: the quiz is not paused."
+                  .equals(resumeWhileRunning));
+        check("failed resume leaves state RUNNING",
+              control.getState() == QuizState.RUNNING);
+
+        messageOfFailure(control::pause);
+        clock.advanceMillis(1_000);
+        String pauseTwice = messageOfFailure(control::pause);
+
+        check("pause while already paused is rejected",
+              "Cannot pause: the quiz is already paused."
+                  .equals(pauseTwice));
+        check("failed double pause leaves state PAUSED",
+              control.getState() == QuizState.PAUSED);
+        check("failed double pause does not change remaining time",
+              control.getRemainingMillis() == 10_000);
+    }
+
+    private static void testAnswerBlocking() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        check("answer allowed while running",
+              messageOfFailure(control::checkCanAnswer) == null);
+
+        messageOfFailure(control::pause);
+        String blocked = messageOfFailure(control::checkCanAnswer);
+        check("answer blocked while paused",
+              blocked != null && blocked.contains("paused"));
+
+        messageOfFailure(control::resume);
+        check("answer allowed again after resume",
+              messageOfFailure(control::checkCanAnswer) == null);
+    }
+
+    private static void testTimeUpEdgeCases() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        clock.advanceMillis(9_999);
+        check("1 ms before the deadline is not time up", !control.isTimeUp());
+
+        clock.advanceMillis(1);
+        check("exactly at the deadline is time up", control.isTimeUp());
+
+        clock.advanceMillis(5_000);
+        check("remaining time never goes negative",
+              control.getRemainingMillis() == 0);
+
+        String error = messageOfFailure(control::pause);
+        check("cannot pause after time is up",
+              "Cannot pause: time is already up.".equals(error));
+        check("state still RUNNING after rejected pause",
+              control.getState() == QuizState.RUNNING);
+    }
+
+    private static void testSecondsRounding() {
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+
+        check("start shows 10 seconds", control.getRemainingSeconds() == 10);
+
+        clock.advanceMillis(4_200);                  // 5800 ms left
+        check("5800 ms rounds UP to 6 seconds",
+              control.getRemainingSeconds() == 6);
+
+        clock.advanceMillis(5_799);                  // 1 ms left
+        check("1 ms left still shows 1 second",
+              control.getRemainingSeconds() == 1);
+
+        clock.advanceMillis(1);
+        check("0 ms left shows 0 seconds",
+              control.getRemainingSeconds() == 0);
+    }
+
+    private static void testConstructorValidation() {
+        boolean zeroRejected = false;
+        boolean negativeRejected = false;
+        boolean nullClockRejected = false;
+
+        try { new QuizControl(0, new FakeClock()); }
+        catch (IllegalArgumentException e) { zeroRejected = true; }
+
+        try { new QuizControl(-5, new FakeClock()); }
+        catch (IllegalArgumentException e) { negativeRejected = true; }
+
+        try { new QuizControl(1000, null); }
+        catch (IllegalArgumentException e) { nullClockRejected = true; }
+
+        check("zero time limit rejected", zeroRejected);
+        check("negative time limit rejected", negativeRejected);
+        check("null clock rejected", nullClockRejected);
+    }
+
+    // Uses the real clock to prove the production constructor works
+    private static void testRealClockSmoke() {
+        QuizControl control = new QuizControl(2);   // 2 seconds
+
+        check("real-clock control starts with about 2 s",
+              control.getRemainingMillis() > 1_800
+              && control.getRemainingMillis() <= 2_000);
+
+        messageOfFailure(control::pause);
+        long frozen = control.getRemainingMillis();
+
+        try { Thread.sleep(300); } catch (InterruptedException e) { }
+
+        check("real clock: time frozen during a 300 ms pause",
+              control.getRemainingMillis() == frozen);
+
+        messageOfFailure(control::resume);
+
+        try { Thread.sleep(300); } catch (InterruptedException e) { }
+
+        check("real clock: time runs again after resume",
+              control.getRemainingMillis() < frozen);
+    }
+
+    // One thread reads the time while another pauses/resumes
+    private static void testConcurrentAccess() {
+        QuizControl control = new QuizControl(60);
+        AtomicReference<Throwable> problem = new AtomicReference<>();
+        AtomicLong lastSeen = new AtomicLong(Long.MAX_VALUE);
+
+        Thread reader = new Thread(() -> {
+            try {
+                for (int i = 0; i < 200_000; i++) {
+                    long now = control.getRemainingMillis();
+                    if (now > lastSeen.get()) {
+                        problem.set(new IllegalStateException(
+                            "time went UP: " + lastSeen.get() + " -> " + now));
+                        return;
+                    }
+                    lastSeen.set(now);
+                }
+            } catch (Throwable t) {
+                problem.set(t);
+            }
+        });
+
+        reader.start();
+
+        try {
+            for (int i = 0; i < 20_000; i++) {
+                control.pause();
+                control.resume();
+            }
+            reader.join();
+        } catch (Exception e) {
+            problem.set(e);
+        }
+
+        check("concurrent pause/resume + reads: no errors, time never "
+              + "increases", problem.get() == null);
     }
 }
