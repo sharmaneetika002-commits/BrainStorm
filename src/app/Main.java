@@ -26,7 +26,22 @@ public class Main {
 
         Scanner sc = new Scanner(System.in);
 
-        
+        HistoryConsole history = new HistoryConsole(new GameHistoryDAO());
+
+        // Start menu: play a quiz, view saved history, or exit
+        new MainMenu(
+            sc,
+            () -> playQuiz(sc),
+            () -> history.viewHistory(sc, new AuthenticationService())
+        ).run();
+
+        sc.close();
+    }
+
+    // The original quiz flow (registration/login, subject, difficulty,
+    // questions, game). Unchanged except that it no longer creates or closes
+    // the Scanner: main() does that once for the whole program.
+    private static void playQuiz(Scanner sc) {
 
       // Player registration with authentication
 System.out.print("Enter number of players: ");
@@ -34,7 +49,6 @@ int numberOfPlayers = Integer.parseInt(sc.nextLine());
 
 if (numberOfPlayers <= 0) {
     System.out.println("You need at least one player!");
-    sc.close();
     return;
 }
 
@@ -55,7 +69,6 @@ for (int i = 0; i < numberOfPlayers; i++) {
 
        if (!sc.hasNextLine()) {
     System.out.println("No input available. Exiting safely.");
-    sc.close();
     return;
 }
         String choiceInput = sc.nextLine();
@@ -163,7 +176,6 @@ for (int i = 0; i < numberOfPlayers; i++) {
                 category = "DBMS";
                 break;
             default:
-                sc.close();
                 return;
         }
 
@@ -222,7 +234,6 @@ for (int i = 0; i < numberOfPlayers; i++) {
         if (questions.isEmpty()) {
             System.out.println(
                     "No questions available for this subject and difficulty!");
-            sc.close();
             return;
         }
 
@@ -241,6 +252,5 @@ for (int i = 0; i < numberOfPlayers; i++) {
 UserSession.logout();
 System.out.println("\nYou have been logged out successfully!");
 
-sc.close();
     }
 }
