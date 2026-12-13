@@ -1,8 +1,11 @@
+
 package app;
 
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import java.util.Scanner;
 
@@ -28,6 +31,10 @@ public class QuizEngine {
     private Leaderboard leaderboard = new Leaderboard();
 
     private List<Player> winners;
+
+    // Players who pressed Q. They stay on the leaderboard with their score
+    // but are skipped in every later turn. (Kept in quit order.)
+    private final Set<Player> quitPlayers = new LinkedHashSet<>();
 
     private Scanner sc;
 
@@ -58,6 +65,7 @@ public class QuizEngine {
         }
 
         // Go through each question
+        questionLoop:
         for (Question selectedQuestion : selectedQuestions) {
 
             System.out.println("\n--------------------------------");
@@ -77,6 +85,11 @@ public class QuizEngine {
             // Each player gets a turn
             for (Player player : players) {
 
+                // A player who quit is skipped in all later turns
+                if (quitPlayers.contains(player)) {
+                    continue;
+                }
+
                 System.out.println(
                     "\n" + player.getName() + " is answering."
                 );
@@ -84,7 +97,30 @@ public class QuizEngine {
                 System.out.print("Enter your answer (A/B/C/D): ");
 
                 // Get answer using multithreaded timer (supports pause/resume)
-                String answer = askPlayer();
+                TimeService.TurnResult turn = askPlayer();
+
+                // Player pressed Q: keep the score, skip them from now on
+                if (turn.getKind() == TimeService.TurnResult.Kind.QUIT) {
+
+                    quitPlayers.add(player);
+
+                    System.out.println(
+                        player.getName() + " has quit the quiz. "
+                        + "Final score: " + scores.getScore(player)
+                    );
+
+                    if (allPlayersQuit()) {
+                        System.out.println(
+                            "\nAll players have quit. Ending the game."
+                        );
+                        break questionLoop;
+                    }
+
+                    continue;
+                }
+
+                // null text means the time ran out (as before)
+                String answer = turn.getText();
 
                 // Handle timeout
                 if (answer == null) {
@@ -138,19 +174,53 @@ public class QuizEngine {
             leaderboard.displayLeaderboard(players)
         );
 
-        // Display winner
-        winners = leaderboard.getWinners(players);
+        // Show who quit (their scores above are kept as they were)
+        if (!quitPlayers.isEmpty()) {
+
+            System.out.println("Players who quit:");
+
+            for (Player quitter : quitPlayers) {
+                System.out.println(
+                    "  " + quitter.getName()
+                    + " (score " + scores.getScore(quitter) + ")"
+                );
+            }
+        }
+
+        // Display winner: only players who did not quit can win
+        List<Player> finishers = new ArrayList<>(players);
+        finishers.removeAll(quitPlayers);
+
+        winners = leaderboard.getWinners(finishers);
 
         System.out.println("\n===== WINNER(S) =====");
+
+        if (winners.isEmpty()) {
+            System.out.println("No winner - all players quit.");
+        }
 
         for (Player winner : winners) {
             System.out.println(winner.getName());
         }
     }
 
+    // True if this player pressed Q during the game
+    public boolean hasQuit(Player player) {
+        return quitPlayers.contains(player);
+    }
+
+    // Players who quit, in the order they quit
+    public List<Player> getQuitPlayers() {
+        return new ArrayList<>(quitPlayers);
+    }
+
+    private boolean allPlayersQuit() {
+        return quitPlayers.containsAll(players);
+    }
+
     // Reads one player's input for the current question.
-    // Returns the typed answer, or null on timeout (as before).
-    private String askPlayer() {
+    // Returns ANSWER (with text), TIMEOUT or QUIT.
+    private TimeService.TurnResult askPlayer() {
 
         TimeService.startTurn(sc);
 
@@ -161,24 +231,12 @@ public class QuizEngine {
             TimeService.TurnResult result =
                     TimeService.getTurnInput(sc, control);
 
-            switch (result.getKind()) {
-
-                case ANSWER:
-                    return result.getText();
-
-                case TIMEOUT:
-                    return null;
-
-                case HINT:
-                    // Temporary until the hint step
-                    System.out.println("Hints are not available yet.");
-                    break;
-
-                case QUIT:
-                    // Temporary until the quit step
-                    System.out.println("Quit is not available yet.");
-                    break;
+            if (result.getKind() != TimeService.TurnResult.Kind.HINT) {
+                return result;
             }
+
+            // Temporary until the hint step
+            System.out.println("Hints are not available yet.");
         }
     }
 

@@ -105,6 +105,19 @@ public class QuizControl {
         notifyAll();                   // wake threads waiting for a change
     }
 
+    // Ends this player's quiz for good. Allowed from RUNNING and PAUSED.
+    public synchronized void quit() throws InvalidGameplayActionException {
+
+        if (!state.canMoveTo(QuizState.QUIT)) {
+            throw new InvalidGameplayActionException(
+                "Cannot quit: the quiz has already ended.");
+        }
+
+        frozenRemainingNanos = remainingNanos();   // read BEFORE changing state
+        state = QuizState.QUIT;
+        notifyAll();                   // wake threads waiting for a change
+    }
+
     // Call before accepting an answer; throws if answers are not allowed now
     public synchronized void checkCanAnswer()
             throws InvalidGameplayActionException {

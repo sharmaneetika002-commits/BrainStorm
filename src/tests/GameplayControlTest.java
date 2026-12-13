@@ -48,6 +48,9 @@ public class GameplayControlTest {
         testConcurrentAccess();
         testAwaitStateChange();
 
+        // Step 4: quit
+        testQuit();
+
         System.out.println("\nPassed: " + passed + "  Failed: " + failed);
 
         if (failed > 0) {
@@ -493,5 +496,87 @@ public class GameplayControlTest {
 
         check("await: interrupt ends a waiting thread",
               interrupted.get() && !waiter3.isAlive());
+    }
+
+    // ================= Step 4 tests: quit =================
+
+    private static void testQuit() {
+
+        // Quit while running: state QUIT, remaining time frozen
+        FakeClock clock = new FakeClock();
+        QuizControl control = new QuizControl(10_000, clock);
+        clock.advanceMillis(4_000);
+
+        check("quit while running succeeds",
+              messageOfFailure(control::quit) == null);
+        check("state is QUIT after quit",
+              control.getState() == QuizState.QUIT);
+        check("remaining time frozen at 6000 ms when quitting",
+              control.getRemainingMillis() == 6_000);
+
+        clock.advanceMillis(60_000);
+        check("timer does not run after quit",
+              control.getRemainingMillis() == 6_000);
+        check("quit quiz is never 'time up'", !control.isTimeUp());
+
+        // Nothing is allowed after quit
+        String answerMsg = messageOfFailure(control::checkCanAnswer);
+        check("cannot answer after quit",
+              answerMsg != null && answerMsg.contains("ended"));
+        check("cannot pause after quit",
+              "Cannot pause: the quiz has already ended."
+                  .equals(messageOfFailure(control::pause)));
+        check("cannot resume after quit",
+              "Cannot resume: the quiz has already ended."
+                  .equals(messageOfFailure(control::resume)));
+        check("cannot quit twice",
+              "Cannot quit: the quiz has already ended."
+                  .equals(messageOfFailure(control::quit)));
+        check("state stays QUIT after rejected actions",
+              control.getState() == QuizState.QUIT);
+
+        // Quit while paused
+        FakeClock clock2 = new FakeClock();
+        QuizControl paused = new QuizControl(10_000, clock2);
+        clock2.advanceMillis(2_500);
+        messageOfFailure(paused::pause);
+        clock2.advanceMillis(30_000);
+
+        check("quit while paused succeeds",
+              messageOfFailure(paused::quit) == null);
+        check("state is QUIT after quitting from PAUSED",
+              paused.getState() == QuizState.QUIT);
+        check("remaining time kept (7500 ms) when quitting from PAUSED",
+              paused.getRemainingMillis() == 7_500);
+
+        // Quit after time is up is still allowed (turn is simply over)
+        FakeClock clock3 = new FakeClock();
+        QuizControl late = new QuizControl(1_000, clock3);
+        clock3.advanceMillis(5_000);
+        check("quit after time is up succeeds",
+              messageOfFailure(late::quit) == null
+              && late.getState() == QuizState.QUIT
+              && late.getRemainingMillis() == 0);
+
+        // quit() wakes a thread that is waiting for the state to change
+        QuizControl waitControl = new QuizControl(60);
+        AtomicLong wokeAfter = new AtomicLong(-1);
+        long start = System.nanoTime();
+        Thread waiter = new Thread(() -> {
+            try {
+                waitControl.awaitStateChange(QuizState.RUNNING, 0);
+                wokeAfter.set(TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - start));
+            } catch (InterruptedException e) { }
+        });
+        waiter.start();
+        try {
+            Thread.sleep(300);
+            waitControl.quit();
+            waiter.join(2_000);
+        } catch (Exception e) { }
+
+        check("quit() wakes a waiting thread (" + wokeAfter.get() + " ms)",
+              wokeAfter.get() >= 250 && wokeAfter.get() < 1_500);
     }
 }

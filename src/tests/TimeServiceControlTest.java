@@ -141,6 +141,8 @@ public class TimeServiceControlTest {
         testPauseResume();
         testPauseLongerThanTimeLimit();
         testInvalidCommands();
+        testQuitWhileRunning();
+        testNextTurnIsCleanAfterQuit();
         testHintContinuesSameTurn();
         testInputKeptBetweenCalls();
         testNoDuplicateThreadsAfterRapidPauseResume();
@@ -321,7 +323,81 @@ public class TimeServiceControlTest {
 
         check("quit: result is QUIT (also while paused)",
               r != null && r.getKind() == TurnResult.Kind.QUIT);
+        check("quit: control state is QUIT", control.getState() == QuizState.QUIT);
         check("quit: countdown thread ended", countdownThreads() == 0);
+    }
+
+    private static void testQuitWhileRunning() throws IOException {
+        System.out.println("\n--- quit while running (8 s limit) ---");
+        QuizControl control = newControl(8_000);
+        TimeService.startTurn(scanner);
+
+        long start = System.currentTimeMillis();
+        CompletableFuture<TurnResult> f = startTurn(control);
+
+        sleep(400);
+        long remainingBefore = control.getRemainingMillis();
+        type("Q");
+
+        TurnResult r = await(f);
+        long elapsed = System.currentTimeMillis() - start;
+
+        check("quit running: result is QUIT",
+              r != null && r.getKind() == TurnResult.Kind.QUIT);
+        check("quit running: returned immediately, not after the limit ("
+              + elapsed + " ms)", elapsed < 1_500);
+        check("quit running: control state is QUIT",
+              control.getState() == QuizState.QUIT);
+        check("quit running: remaining time frozen after quit",
+              control.getRemainingMillis() <= remainingBefore
+              && control.getRemainingMillis() >= remainingBefore - 300);
+        check("quit running: countdown thread ended", countdownThreads() == 0);
+
+        sleep(300);
+        long frozen = control.getRemainingMillis();
+        sleep(500);
+        check("quit running: timer does not keep running in background",
+              control.getRemainingMillis() == frozen);
+
+        // Calling again with the already-quit control must not hang
+        long t0 = System.currentTimeMillis();
+        TurnResult again = await(startTurn(control));
+        check("quit running: second call on a quit control returns QUIT at once",
+              again != null && again.getKind() == TurnResult.Kind.QUIT
+              && System.currentTimeMillis() - t0 < 1_000);
+        check("quit running: no thread left after repeated call",
+              countdownThreads() == 0);
+    }
+
+    private static void testNextTurnIsCleanAfterQuit() throws IOException {
+        System.out.println("\n--- next turn after a quit is clean ---");
+        QuizControl first = newControl(5_000);
+        TimeService.startTurn(scanner);
+        CompletableFuture<TurnResult> f1 = startTurn(first);
+
+        sleep(200);
+        type("Q");
+        type("leftover");                  // typed after Q, must not leak
+        TurnResult r1 = await(f1);
+        sleep(300);                        // let the reader thread queue it
+
+        check("clean: first turn quit",
+              r1 != null && r1.getKind() == TurnResult.Kind.QUIT);
+
+        QuizControl second = newControl(5_000);
+        TimeService.startTurn(scanner);    // clears the leftover line
+        CompletableFuture<TurnResult> f2 = startTurn(second);
+
+        sleep(200);
+        type("D");
+        TurnResult r2 = await(f2);
+
+        check("clean: next player's answer is not polluted by leftover input",
+              r2 != null && r2.getKind() == TurnResult.Kind.ANSWER
+              && "D".equals(r2.getText()));
+        check("clean: next player's control is RUNNING",
+              second.getState() == QuizState.RUNNING);
+        check("clean: no countdown threads left", countdownThreads() == 0);
     }
 
     private static void testHintContinuesSameTurn() throws IOException {
@@ -424,17 +500,27 @@ public class TimeServiceControlTest {
         QuizControl control = newControl(8_000);
         TimeService.startTurn(scanner);
 
-        Thread[] holder = new Thread[1];
-        CompletableFuture<TurnResult> f = startTurn(control, holder);
+        java.util.concurrent.atomic.AtomicBoolean flagKept =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        CompletableFuture<TurnResult> f = new CompletableFuture<>();
+        Thread worker = new Thread(() -> {
+            TurnResult result = TimeService.getTurnInput(scanner, control);
+            flagKept.set(Thread.currentThread().isInterrupted());
+            f.complete(result);
+        }, "test-worker");
+        worker.setDaemon(true);
+        worker.start();
 
         sleep(300);
-        holder[0].interrupt();
+        worker.interrupt();
 
         TurnResult r = await(f);
 
         check("interrupt: returns TIMEOUT instead of hanging",
               r != null && r.getKind() == TurnResult.Kind.TIMEOUT);
-        check("interrupt: countdown thread ended", countdownThreads() == 0);
+        check("interrupt: countdown thread ended (join really waited)",
+              countdownThreads() == 0);
+        check("interrupt: caller's interrupt flag is preserved", flagKept.get());
     }
 
     private static void testOldMethodStillWorks() throws IOException {

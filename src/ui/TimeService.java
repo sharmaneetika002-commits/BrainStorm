@@ -150,7 +150,7 @@ public class TimeService {
      * 'control'. Handles P (pause) and R (resume) by itself. Returns when:
      *   ANSWER  - the player typed something that is not a command
      *   HINT    - the player typed H (the turn is NOT over; call again)
-     *   QUIT    - the player typed Q
+     *   QUIT    - the player typed Q (control is moved to QUIT)
      *   TIMEOUT - the remaining time reached zero
      * After HINT the caller may call this method again with the SAME control
      * object: the countdown continues from the remaining time.
@@ -169,6 +169,11 @@ public class TimeService {
         try {
 
             while (true) {
+
+                // Already quit (e.g. a repeated call): nothing left to wait for
+                if (control.getState() == QuizState.QUIT) {
+                    return TurnResult.quit();
+                }
 
                 String line;
 
@@ -236,6 +241,7 @@ public class TimeService {
                     return null;
 
                 case "Q":
+                    control.quit();              // state becomes QUIT
                     return TurnResult.quit();
 
                 case "H":
@@ -307,11 +313,19 @@ public class TimeService {
     // Stops the countdown thread and waits until it has really ended
     private static void stopCountdown(Thread countdown) {
 
+        // If the caller was interrupted, its flag is set and join() would
+        // throw at once without waiting. Clear it, wait, then restore it.
+        boolean callerWasInterrupted = Thread.interrupted();
+
         countdown.interrupt();
 
         try {
             countdown.join(2000);
         } catch (InterruptedException e) {
+            callerWasInterrupted = true;
+        }
+
+        if (callerWasInterrupted) {
             Thread.currentThread().interrupt();
         }
     }
