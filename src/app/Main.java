@@ -10,6 +10,7 @@ import database.QuestionDAO;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.Locale;
+import database.GameHistoryDAO;
 import auth.AuthenticationService;
 import auth.User;
 import auth.UserSession;
@@ -112,7 +113,9 @@ for (int i = 0; i < numberOfPlayers; i++) {
     }
 
     usedNames.add(name.toLowerCase(Locale.ROOT));
-    players.add(new Player(name));
+    Player newPlayer = new Player(name);
+    newPlayer.setUserId(user.getUserId());
+    players.add(newPlayer);
 
     System.out.println("Welcome, " + name + "!");
 }
@@ -228,6 +231,9 @@ for (int i = 0; i < numberOfPlayers; i++) {
 
         // Start the quiz
         QuizEngine game = new QuizEngine(players, questions, sc);
+
+        // Save the results of this quiz to the database when it finishes
+        game.setResultSaving(new GameHistoryDAO(), category, difficulty);
 
         game.startQuiz();
 
