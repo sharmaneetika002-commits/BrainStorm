@@ -87,6 +87,7 @@ public class QuizControl {
 
         frozenRemainingNanos = left;   // remember the time left
         state = QuizState.PAUSED;
+        notifyAll();                   // wake threads waiting for a change
     }
 
     public synchronized void resume() throws InvalidGameplayActionException {
@@ -101,6 +102,7 @@ public class QuizControl {
         // Continue from the saved remaining time, NOT from the full limit
         deadlineNanos = clock.getAsLong() + frozenRemainingNanos;
         state = QuizState.RUNNING;
+        notifyAll();                   // wake threads waiting for a change
     }
 
     // Call before accepting an answer; throws if answers are not allowed now
@@ -117,6 +119,30 @@ public class QuizControl {
                 : "Cannot answer: the quiz has already ended.");
     }
 
+    // ---------- waiting (used by the countdown display thread) ----------
+
+    /**
+     * Blocks the calling thread while the state is still 'expected'.
+     * Returns when the state changes, when maxMillis have passed
+     * (0 means wait without a time limit), or on a spurious wake-up,
+     * so callers must re-check the state in a loop.
+     * Returns immediately if the state is already different.
+     * Throws InterruptedException if the thread is interrupted.
+     */
+    public synchronized void awaitStateChange(QuizState expected,
+                                              long maxMillis)
+            throws InterruptedException {
+
+        if (state != expected) {
+            return;               // already changed: nothing to wait for
+        }
+
+        wait(maxMillis);          // releases the lock while waiting
+    }
+
+    // ---------- helper ----------
+
+    // Remaining time in nanoseconds (call only from synchronized methods)
     private long remainingNanos() {
 
         if (state != QuizState.RUNNING) {

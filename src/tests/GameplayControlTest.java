@@ -46,6 +46,7 @@ public class GameplayControlTest {
         testConstructorValidation();
         testRealClockSmoke();
         testConcurrentAccess();
+        testAwaitStateChange();
 
         System.out.println("\nPassed: " + passed + "  Failed: " + failed);
 
@@ -409,5 +410,88 @@ public class GameplayControlTest {
 
         check("concurrent pause/resume + reads: no errors, time never "
               + "increases", problem.get() == null);
+    }
+
+    // awaitStateChange: the helper the countdown thread sleeps on
+    private static void testAwaitStateChange() {
+        QuizControl control = new QuizControl(60);
+
+        // 1. Returns at once if the state is not the expected one
+        long t0 = System.nanoTime();
+        try {
+            control.awaitStateChange(QuizState.PAUSED, 0);   // 0 = forever!
+        } catch (InterruptedException e) { }
+        check("await: returns immediately when state already differs",
+              TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0) < 200);
+
+        // 2. A timed wait ends by itself when nothing changes
+        t0 = System.nanoTime();
+        try {
+            control.awaitStateChange(QuizState.RUNNING, 300);
+        } catch (InterruptedException e) { }
+        long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        check("await: timed wait lasts about 300 ms (" + waited + ")",
+              waited >= 250 && waited < 1_000);
+
+        // 3. pause() wakes a thread that waits "forever"
+        AtomicLong wokeAfter = new AtomicLong(-1);
+        long start = System.nanoTime();
+        Thread waiter = new Thread(() -> {
+            try {
+                control.awaitStateChange(QuizState.RUNNING, 0);
+                wokeAfter.set(TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - start));
+            } catch (InterruptedException e) { }
+        });
+        waiter.start();
+
+        try {
+            Thread.sleep(300);
+            control.pause();
+            waiter.join(2_000);
+        } catch (Exception e) { }
+
+        check("await: pause() wakes a waiting thread (" + wokeAfter.get()
+              + " ms)", wokeAfter.get() >= 250 && wokeAfter.get() < 1_500);
+
+        // 4. resume() wakes a thread waiting for PAUSED to end
+        AtomicLong wokeAfter2 = new AtomicLong(-1);
+        long start2 = System.nanoTime();
+        Thread waiter2 = new Thread(() -> {
+            try {
+                control.awaitStateChange(QuizState.PAUSED, 0);
+                wokeAfter2.set(TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - start2));
+            } catch (InterruptedException e) { }
+        });
+        waiter2.start();
+
+        try {
+            Thread.sleep(300);
+            control.resume();
+            waiter2.join(2_000);
+        } catch (Exception e) { }
+
+        check("await: resume() wakes a waiting thread (" + wokeAfter2.get()
+              + " ms)", wokeAfter2.get() >= 250 && wokeAfter2.get() < 1_500);
+
+        // 5. interrupt ends a waiting thread
+        AtomicReference<Boolean> interrupted = new AtomicReference<>(false);
+        Thread waiter3 = new Thread(() -> {
+            try {
+                control.awaitStateChange(QuizState.RUNNING, 0);
+            } catch (InterruptedException e) {
+                interrupted.set(true);
+            }
+        });
+        waiter3.start();
+        try {
+            Thread.sleep(200);
+            waiter3.interrupt();
+            waiter3.join(2_000);
+        } catch (InterruptedException e) { }
+
+        check("await: interrupt ends a waiting thread",
+              interrupted.get() && !waiter3.isAlive());
     }
 }

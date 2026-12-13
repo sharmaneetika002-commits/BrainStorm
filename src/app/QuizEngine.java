@@ -1,4 +1,3 @@
-
 package app;
 
 import java.util.List;
@@ -13,6 +12,8 @@ import models.MCQQuestion;
 
 import scoring.ScoreManager;
 import scoring.Leaderboard;
+
+import gameplay.QuizControl;
 
 import ui.TimeService;
 
@@ -44,6 +45,9 @@ public class QuizEngine {
 
         System.out.println("\nWelcome to QuizVerse!");
         System.out.println("You have 10 seconds to answer each question.");
+        System.out.println(
+            "Commands: A-D = answer, P = pause, R = resume, "
+            + "H = hint, Q = quit");
 
         List<Question> selectedQuestions =
                 getRandomQuestions(questions);
@@ -79,8 +83,8 @@ public class QuizEngine {
 
                 System.out.print("Enter your answer (A/B/C/D): ");
 
-                // Get answer using multithreaded timer
-                String answer = TimeService.getAnswerWithTimer(sc);
+                // Get answer using multithreaded timer (supports pause/resume)
+                String answer = askPlayer();
 
                 // Handle timeout
                 if (answer == null) {
@@ -141,6 +145,40 @@ public class QuizEngine {
 
         for (Player winner : winners) {
             System.out.println(winner.getName());
+        }
+    }
+
+    // Reads one player's input for the current question.
+    // Returns the typed answer, or null on timeout (as before).
+    private String askPlayer() {
+
+        TimeService.startTurn(sc);
+
+        QuizControl control = new QuizControl(TimeService.TIME_LIMIT);
+
+        while (true) {
+
+            TimeService.TurnResult result =
+                    TimeService.getTurnInput(sc, control);
+
+            switch (result.getKind()) {
+
+                case ANSWER:
+                    return result.getText();
+
+                case TIMEOUT:
+                    return null;
+
+                case HINT:
+                    // Temporary until the hint step
+                    System.out.println("Hints are not available yet.");
+                    break;
+
+                case QUIT:
+                    // Temporary until the quit step
+                    System.out.println("Quit is not available yet.");
+                    break;
+            }
         }
     }
 
